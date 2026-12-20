@@ -1,0 +1,111 @@
+# bcode 설치와 사용
+
+bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그인입니다. 이름은 bluecode 를 줄인 것입니다. 구조 검사기, 훅, 스킬, 에이전트가 한 묶음으로 들어 있습니다. 레포 이름과 마켓플레이스 이름은 `blueprint` 이고, 플러그인 이름은 `bcode` 입니다.
+
+## 전제
+
+- 비공개 레포 `ghingtae/blueprint` 에 읽기 권한이 있어야 합니다.
+- 터미널에서 `gh auth login` 으로 GitHub 에 로그인해 둡니다. Claude Code 가 이 git 자격 증명으로 비공개 레포를 내려받습니다.
+- 검사기를 돌리려면 Python 3.11 이상이 필요합니다. TypeScript 서비스는 Node.js 도 필요합니다.
+
+## 설치
+
+Claude Code 2.1.275 이상에서는 한 줄로 설치합니다.
+
+```text
+/plugin install bcode --marketplace ghingtae/blueprint
+```
+
+그보다 낮은 버전에서는 마켓플레이스를 먼저 추가하고 플러그인을 설치합니다.
+
+```text
+/plugin marketplace add ghingtae/blueprint
+/plugin install bcode@blueprint
+```
+
+터미널에서도 같은 일을 할 수 있습니다.
+
+```bash
+claude plugin marketplace add ghingtae/blueprint
+claude plugin install bcode@blueprint
+```
+
+설치 범위는 `--scope` 로 고릅니다. 기본값은 `user` 이고, `project` 와 `local` 도 쓸 수 있습니다. 설치한 뒤에는 Claude Code 를 다시 시작합니다.
+
+## 서비스 레포에 적용하기
+
+서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 버전의 bcode 를 씁니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 생성 코드 보호(A09)도 생성 코드 위치를 이 파일에서 읽으므로 동작하지 않습니다. `.env` 같은 비밀 파일과 Claude Code 설정 보호(A10)만 이 파일과 상관없이 늘 동작합니다.
+
+**새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 인자와 순서는 `new-service` 스킬에 있습니다.
+
+**이미 있는 레포.**
+
+1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild-service` 스킬이 안내합니다.
+2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 GitHub 조직 이름으로 바꿉니다.
+3. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
+
+**팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 태그로 고정해 등록해야 모두가 같은 버전을 씁니다.
+
+```bash
+claude plugin marketplace add ghingtae/blueprint#v0.2.0
+claude plugin install bcode@blueprint --scope project
+```
+
+이 설정은 마켓플레이스 `blueprint` 를 등록하고, `bcode@blueprint` 를 켜고, 비밀 파일을 읽지 못하게 하는 deny 규칙을 함께 넣습니다. `.claude/settings.json` 은 보호 파일이라 AI가 아니라 사람이 만듭니다.
+
+**예전 이름으로 켜 둔 레포.** v0.1.0 시절 설정은 `blueprint@blueprint` 를 켜고 `ref` 가 `v0.1.0` 입니다. 그 태그의 마켓플레이스에는 새 이름이 없고, 이미 등록된 마켓플레이스는 설정 파일의 `ref` 를 바꿔도 등록할 때의 태그를 계속 씁니다. 그래서 등록 자체를 새 태그로 바꿉니다.
+
+1. 레포의 `.claude/settings.json` 에서 `ref` 를 `v0.2.0` 으로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
+2. 각자 컴퓨터에서 등록된 태그를 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다.
+3. `ref` 가 `v0.2.0` 이 아니면 사용자 범위의 등록만 지우고 새 태그로 다시 등록합니다. `--scope user` 를 빼면 레포의 `.claude/settings.json` 에 적힌 선언까지 지워지므로 반드시 붙입니다.
+
+    ```bash
+    claude plugin marketplace remove blueprint --scope user
+    claude plugin marketplace add ghingtae/blueprint#v0.2.0
+    ```
+
+    레포 설정(프로젝트 범위)에만 등록되어 있던 컴퓨터에서는 첫 줄이 등록이 없다는 오류로 끝납니다. 그 오류는 무시하고 둘째 줄을 실행합니다. 두 명령은 따로 실행하고, `&&` 로 잇지 않습니다.
+
+4. 태그와 상관없이 이 레포에서 플러그인을 설치합니다. 프로젝트 범위 설치는 레포를 받은 폴더마다 따로 해야 합니다.
+
+    ```bash
+    claude plugin install bcode@blueprint --scope project
+    ```
+
+마켓플레이스에는 `renames` 로 `blueprint` 를 `bcode` 로 잇는 설정도 들어 있어, v0.2.0 이후 태그를 쓰는 동안 예전 이름이 남아 있으면 새 이름으로 옮겨집니다.
+
+## 켜지면 일어나는 일
+
+- **세션 시작.** `archcheck.toml` 이 있는 레포에서 세션이 시작되면 팀 공통 구조를 쓴다는 안내와 규칙 원천이 나옵니다.
+- **저장 직후 검사.** AI가 파일을 쓰거나 고친 직후, 그리고 셸 명령이 끝난 뒤 구조 검사기가 돌고 위반을 바로 알려 줍니다. 위반은 예외로 두지 않고 고칩니다.
+- **보호 파일 차단.** `.env`, 키 파일, 생성 코드처럼 AI가 읽거나 고치면 안 되는 파일을 막습니다.
+- **스킬.** 판단이 필요한 절차를 스킬로 안내합니다. 진입점은 `arch` 입니다.
+
+| 스킬 | 쓰는 때 |
+|---|---|
+| `arch` | 코드를 쓰거나 고치기 전. 규칙의 원천과 작업 순서를 안내합니다 |
+| `place-feature` | 새 기능이나 파일이 어느 컨텍스트, 어느 계층에 속하는지 정할 때 |
+| `fix-violation` | 검사기가 `위반 [A03]` 같은 메시지를 알렸을 때 |
+| `change-contract` | OpenAPI, JSON Schema 같은 서비스 사이의 계약을 바꿀 때 |
+| `new-service` | 새 서비스나 새 레포를 팀 공통 구조로 시작할 때 |
+| `rebuild-service` | 기존 서비스를 팀 공통 구조로 다시 만들 때 |
+| `independent-review` | 머지 전에 다른 회사 모델로 독립 리뷰를 돌릴 때 |
+
+읽기 전용 에이전트 `explorer` 와 `arch-reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new-service` 스킬에 있습니다.
+
+## 업데이트
+
+마켓플레이스를 새로 받은 뒤 플러그인을 올립니다.
+
+```text
+/plugin marketplace update blueprint
+```
+
+```bash
+claude plugin marketplace update blueprint
+claude plugin update bcode@blueprint
+```
+
+업데이트는 Claude Code 를 다시 시작해야 적용됩니다. 서비스 레포의 `.claude/settings.json` 은 `ref` 에 적은 태그의 버전을 씁니다. 새 버전을 쓰려면 이 값을 올립니다.
+
+설치된 목록은 `claude plugin list`, 마켓플레이스 목록은 `claude plugin marketplace list` 로 봅니다.
